@@ -1,0 +1,15 @@
+{
+  "name": "contribution-e2e",
+  "version": "1.0.0",
+  "description": "Story contribution end-to-end test (local, qa, rc, prod)",
+  "scripts": {
+    "test": "node run.js",
+    "test:headed": "node run.js --headed",
+    "report": "node run.js --report",
+    "report:playwright": "playwright show-report"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.1"
+  },
+  "private": true
+}
