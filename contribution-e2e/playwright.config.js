@@ -1,21 +1,27 @@
-// Story contribution end-to-end test.
-// Run: npm test [local|qa|rc|prod]   (run.js; needs Node 20+)
+// Story book end-to-end tests, one job per run (lib/jobs.js).
+// Run: npm test [local|qa|rc|prod] [-j=<job>]   (run.js; needs Node 20+)
 const { defineConfig } = require('@playwright/test');
 const env = require('./lib/env');
+const { getJob } = require('./lib/jobs');
+
+const job = getJob();
+// Each job keeps its own results.
+const suffix = job.isDefault ? '' : `-${job.name}`;
 
 module.exports = defineConfig({
   testDir: './tests',
+  testMatch: job.spec,
   // Off local, a person opens each sign-in email (up to EMAIL_WAIT_MS each).
   timeout: (env.IS_LOCAL ? 20 : 90) * 60 * 1000,
   expect: { timeout: 30 * 1000 },
   fullyParallel: false,
   workers: 1,
   retries: 0,
-  outputDir: './test-results',
+  outputDir: `./test-results${suffix}`,
   reporter: [
     ['list'],
-    ['./lib/summary-reporter.js', { outputFolder: `report/${env.ENV}`, env: env.ENV, url: env.MOMENTS_URL }],
-    ['html', { outputFolder: 'playwright-report', open: 'never' }],
+    ['./lib/summary-reporter.js', { outputFolder: `report/${job.report(env.ENV)}`, title: job.title, env: env.ENV, url: env.MOMENTS_URL }],
+    ['html', { outputFolder: `playwright-report${suffix}`, open: 'never' }],
   ],
   use: {
     channel: 'chrome', // the installed Google Chrome; no browser download

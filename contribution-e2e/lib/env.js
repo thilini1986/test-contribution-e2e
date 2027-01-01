@@ -63,11 +63,15 @@ module.exports = {
   // Ordering a book through book-api's internal checkout call: local only
   // (it needs local secrets and MySQL, and on prod it would be a real order).
   CAN_ORDER: !!target.local,
+  // The duplicate filter runs on AWS and can't open local image URLs, so
+  // locally duplicates always stay in the book.
+  CAN_FILTER_DUPLICATES: !target.local,
   EMAIL_WAIT_MS: Number(process.env.EMAIL_WAIT_MS || 10 * 60 * 1000),
   stamp,
   email,
   LAUNCHER_URL,
   MOMENTS_URL,
+  PHOTO_DIR,
   UPLOAD_LINK_RE: new RegExp(`^https://${momentsHost}(:\\d+)?/new/upload/[0-9a-f-]{36}/[0-9a-f]{32}$`),
 
   // Owner: 2 photos on Sep 20 and 20 on Sep 22 (the launcher needs at least 20).

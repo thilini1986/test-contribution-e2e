@@ -1,4 +1,13 @@
-# Story contribution end-to-end test
+# Story book end-to-end tests
+
+Two separate tests (jobs), each with its own command and report:
+
+| Job | Command | Tests |
+|---|---|---|
+| `contribution` (default) | `npm test <env>` | the whole story contribution flow, below |
+| `remove-filtered` | `npm test <env> -j=remove-filtered` | [photos left out at book creation are removed from the story](#remove-filtered) |
+
+## Story contribution
 
 One Playwright test that runs the whole story contribution flow on local, qa, rc or prod and writes a report: each check passed or failed, with its screenshot. The steps below describe a local run; see [Environments](#environments) for the differences elsewhere.
 
@@ -60,11 +69,37 @@ npm run test:headed qa      # (rc, prod)
 TRACE=1 npm test            # also record Playwright's trace (off by default, see below)
 
 npm run report qa           # open that environment's last report (default local)
+
+# the remove-filtered test, on its own (any environment, headed or not)
+npm test local -j=remove-filtered
+npm run test:headed rc -j=remove-filtered
+npm run report rc -j=remove-filtered
 ```
 
 - **`report/<env>/index.html`**: the summary for each environment (local, qa, rc, prod), kept until that environment runs again. Each stage opens and closes, and checks are numbered (3.1, 3.2, …). It shows pass/fail, the error and a screenshot. Click a screenshot to enlarge it; "Failed only" filters, "Expand all" / "Collapse all" open or close the stages.
 - **`npx playwright show-report`**: Playwright's own report, for the last run. Run with `TRACE=1` to get the trace there (every action, network call and DOM snapshot) when the test fails. It's off by default: over this long run with several browsers, saving it sometimes fails with `ENOENT … .network` and marks a passing run failed.
 - `npm test qa --list` (or any Playwright option after the environment) is passed through to Playwright.
+
+## remove-filtered
+
+MO-11106: duplicates and low-resolution photos are left out of a new book, and must not stay in its story (they showed in Library > Photos > Unused as "Unavailable for print"). It takes 1-2 minutes, and no sign-in email has to be opened (qa, rc and prod still need `E2E_EMAIL` for the new account's address).
+
+1. **Owner** makes a book from the same 22 photos, plus three the test makes itself (`lib/filtered-photos.js`, uses macOS `sips`):
+   - `e2e-duplicate.jpg`: an exact copy of one of the 22;
+   - `e2e-low-res.jpg`: 168 x 300, under the 320 x 320 minimum for print;
+   - `e2e-undated.jpg`: a good photo without a date, so it stays in "Unsorted photos".
+2. **The book's Library** (Photos tab):
+   - All photos (everything in the story): no low-resolution photo, only one of the two duplicates, every other photo still there;
+   - Used: the 22 good photos;
+   - Unused: only the unsorted photo;
+   - "Unavailable for print" isn't shown in Photos or Story;
+   - the new book doesn't say its story has changed.
+3. **Edit story**, opened from the book: no low-resolution photo and no second copy of the duplicate; the 22 good photos are in their chapters and the undated one is unsorted. Closing it asks nothing, as nothing changed.
+4. **The same after a reload**, in the Library and in Edit story.
+
+**No duplicate on local.** The duplicate filter runs on AWS and can't open local photos, so locally both copies always stay in the book. The low-resolution filter does run locally.
+
+The report is `report/<env>-remove-filtered/index.html`; the contribution test's report isn't touched.
 
 ## Environments
 
@@ -103,7 +138,10 @@ npm run report qa           # open that environment's last report (default local
 
 ## Files
 
-- `tests/story-contribution.spec.js`: the test.
+- `tests/story-contribution.spec.js`: the contribution test.
+- `tests/remove-filtered.spec.js`: the remove-filtered test.
+- `lib/jobs.js`: the jobs (`-j=<job>`) and where each one's report goes.
+- `lib/filtered-photos.js`: makes the duplicate, low-resolution and undated photos.
 - `lib/checks.js`: `stage()` / `check()`. A failed check is recorded with a screenshot and the run continues. Checks marked `hard` stop the run, because the next steps can't work without them.
 - `run.js`: picks the environment (`npm test <env>`), checks it answers, starts Playwright.
 - `lib/summary-reporter.js`: writes `report/<env>/index.html`.

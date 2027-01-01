@@ -11,6 +11,7 @@ const ANSI = /\u001b\[[0-9;]*m/g;
 class SummaryReporter {
   constructor(options = {}) {
     this.outDir = path.resolve(options.outputFolder || 'report');
+    this.title = options.title || 'Story contribution';
     this.envName = options.env || 'local';
     this.envUrl = options.url || '';
     this.tests = [];
@@ -36,7 +37,7 @@ class SummaryReporter {
 
     const html = `<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Story contribution E2E (${esc(this.envName)}): ${ok ? 'passed' : 'failed'}</title>
+<title>${esc(this.title)} E2E (${esc(this.envName)}): ${ok ? 'passed' : 'failed'}</title>
 <style>
   :root { --ok:#0f8a5f; --ok-bg:#e7f6ef; --bad:#c0362c; --bad-bg:#fdecea; --muted:#6b7280; --line:#e5e7eb; --skip:#9ca3af; }
   * { box-sizing:border-box; }
@@ -86,7 +87,7 @@ class SummaryReporter {
 </style></head>
 <body>
 <header>
-  <h1>${ok ? '✅' : '❌'} Story contribution end-to-end test</h1>
+  <h1>${ok ? '✅' : '❌'} ${esc(this.title)} end-to-end test</h1>
   <div class="sub"><b class="env">${esc(this.envName)}</b> ${esc(this.envUrl)} · ${esc(this.startedAt.toLocaleString())} · ${minutes} min · Playwright report: <code>npx playwright show-report</code> (trace with <code>TRACE=1 npm test</code>)</div>
   <div class="tiles">
     <div class="tile ${ok ? 'ok' : 'bad'}"><b>${ok ? 'Passed' : 'Failed'}</b>result</div>
