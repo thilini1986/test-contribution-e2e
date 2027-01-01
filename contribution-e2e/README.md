@@ -50,6 +50,13 @@ One Playwright test that runs the whole story contribution flow on local, qa, rc
    - they upload 2 photos each (Sep 21 and Sep 23) and press Send at the same moment;
    - the copy's bell shows two separate items, one per guest;
    - the owner reviews each on its own (only that guest's photos are NEW) and adds both: 2 new chapters, the rest unchanged, after a reload too; the ordered book stays unchanged.
+15. **A guest arranges their own chapters** (Mia Chen, on the copy; on qa, rc and prod on the book):
+   - uploads 2 photos from Sep 24, 2 from Sep 26 and 2 without a date (copies the test makes without their EXIF, `lib/undated-photos.js`);
+   - moves the Sep 26 photos into the Sep 24 chapter and names it "Markets and museums";
+   - moves the undated photos into a new chapter with "Move to a chapter", then gives it a date (Oct 3) and a name, "Coffee stop";
+   - "Looks good, continue" goes straight to Send: no "Some photos don't have a date" question;
+   - the owner's review has "Markets and museums" as one chapter with all 4 photos, dated Sep 24, and "Coffee stop" dated Oct 3 with the 2 undated photos (none in Unsorted);
+   - after "Add to book" the book has both chapters, after a reload too.
 
 Every run creates new accounts and a new book. Locally the addresses are `e2e.<who>.<time>@example.com`; on qa, rc and prod they come from `E2E_EMAIL` (see below).
 
@@ -142,6 +149,7 @@ The report is `report/<env>-remove-filtered/index.html`; the contribution test's
 - `tests/remove-filtered.spec.js`: the remove-filtered test.
 - `lib/jobs.js`: the jobs (`-j=<job>`) and where each one's report goes.
 - `lib/filtered-photos.js`: makes the duplicate, low-resolution and undated photos.
+- `lib/undated-photos.js`: undated copies of test photos for stage 15.
 - `lib/checks.js`: `stage()` / `check()`. A failed check is recorded with a screenshot and the run continues. Checks marked `hard` stop the run, because the next steps can't work without them.
 - `run.js`: picks the environment (`npm test <env>`), checks it answers, starts Playwright.
 - `lib/summary-reporter.js`: writes `report/<env>/index.html`.

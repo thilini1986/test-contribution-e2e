@@ -138,6 +138,20 @@ module.exports = {
     },
   ],
 
+  // A guest who arranges their own chapters (the MO-11019 bug reports):
+  //  - one chapter with photos from two days: 2 on Sep 24 and 2 on Sep 26 in
+  //    the evening (too far from the book's Sep 26 morning chapter to merge);
+  //  - a new chapter with a date and title for 2 photos that have no date.
+  CHAPTER_GUEST: {
+    firstName: 'Mia', lastName: 'Chen', key: 'guest5',
+    dayOne: ['IMG20260924120843.jpg', 'IMG20260924120845.jpg'].map(photo),
+    dayTwo: ['IMG20260926200027.jpg', 'IMG20260926200034.jpg'].map(photo),
+    // Copied without their dates (lib/undated-photos.js).
+    undatedFrom: ['IMG20260924131601.jpg', 'IMG20260924131607.jpg'].map(photo),
+    multiDay: { title: 'Markets and museums', date: '2026-09-24', dayTwo: '2026-09-26', label: 'SEPTEMBER 24, 2026', photos: 4 },
+    undated: { title: 'Coffee stop', date: '2026-10-03', label: 'OCTOBER 03, 2026', photos: 2 },
+  },
+
   AUTOSAVE_WAIT_MS: 6500,
   ORDER_SCRIPT: path.join(__dirname, 'order-book.js'), // launcher autosave is 5 s after the last edit
   UNLOCK_SCRIPT: path.join(__dirname, 'unlock-magic-link.js'),

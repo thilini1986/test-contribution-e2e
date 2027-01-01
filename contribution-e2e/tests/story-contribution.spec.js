@@ -15,6 +15,9 @@
 //      updated; the ordered book stays as it was
 //  14. Two more guests upload and send at the same moment: two separate batches,
 //      each reviewed and added on its own
+//  15. A guest arranges their own chapters: photos from two days in one chapter,
+//      and photos without a date in a new chapter they dated and named. The
+//      guest isn't asked for those dates; the owner gets both chapters as made
 //
 // Every check is recorded with a screenshot in report/index.html.
 const { test, expect, devices } = require('@playwright/test');
@@ -22,6 +25,7 @@ const { execFile } = require('child_process');
 const fs = require('fs');
 const env = require('../lib/env');
 const { checks } = require('../lib/checks');
+const { undatedCopies } = require('../lib/undated-photos');
 
 const STAGES = [
   '1. Owner creates a story book',
@@ -38,6 +42,7 @@ const STAGES = [
   '12. Owner duplicates the ordered book',
   '13. Guest contributes to the copy only',
   '14. Two guests share photos at the same time',
+  '15. Guest\'s own chapters reach the owner',
 ];
 
 const { stamp } = env;
@@ -115,6 +120,23 @@ async function fillChapter(page, chapter, { title, story, caption }) {
   await page.keyboard.type(story);
   if (caption) await openPhotoAndCaption(page, chapter, caption);
 }
+
+/**
+ * "Move to another chapter" in the photo popup: to a chapter id, 'new', or
+ * { text } for the option showing that text (a new chapter's id changes once
+ * it's saved).
+ */
+async function movePhoto(page, card, target) {
+  await card.click({ force: true, position: { x: 60, y: 40 } });
+  await page.locator('#photoModalMoveBtn').click();
+  const options = page.locator('#photoModalMove .pcm-move-option');
+  await (typeof target === 'string'
+    ? options.and(page.locator(`[data-target="${target}"]`))
+    : options.filter({ hasText: target.text })).click();
+  await expect(page.locator('#photoModal')).toBeHidden();
+}
+
+const sectionIdOf = async (item) => (await item.getAttribute('data-testid')).replace('organize-section-item-', '');
 
 async function waitNextEnabled(page, timeout = 4 * 60 * 1000) {
   await expect(page.getByTestId('launcher-cta-next-button')).toBeEnabled({ timeout });
@@ -218,7 +240,8 @@ test('story contribution: owner → guest → review → book', async ({ browser
   await c.info('Environment', `${env.ENV} · ${env.MOMENTS_URL}`);
   await c.info('Owner', OWNER_EMAIL);
   await c.info('Guest', `${env.GUEST.firstName} ${env.GUEST.lastName} <${GUEST_EMAIL}>`);
-  for (const f of [...env.OWNER_PHOTOS, ...env.GUEST_PHOTOS, ...env.DEVICE_PHOTOS, ...env.COPY_GUEST_PHOTOS, ...env.PARALLEL_GUESTS.flatMap((g) => g.photos)]) {
+  for (const f of [...env.OWNER_PHOTOS, ...env.GUEST_PHOTOS, ...env.DEVICE_PHOTOS, ...env.COPY_GUEST_PHOTOS, ...env.PARALLEL_GUESTS.flatMap((g) => g.photos),
+    ...env.CHAPTER_GUEST.dayOne, ...env.CHAPTER_GUEST.dayTwo, ...env.CHAPTER_GUEST.undatedFrom]) {
     if (!fs.existsSync(f)) throw new Error(`Missing test photo ${f}`);
   }
 
@@ -1154,9 +1177,174 @@ test('story contribution: owner → guest → review → book', async ({ browser
     });
   });
 
+  // ------------------------------------------------------------------
+  // A guest who arranges their own chapters (MO-11019 bug reports): photos
+  // from two days in one chapter, and photos without a date in a new chapter
+  // they give a date and a title.
+  const cg = env.CHAPTER_GUEST;
+  const cgEmail = env.email(cg.key);
+  const cgCtx = await browser.newContext();
+  const cgPage = await cgCtx.newPage();
+  const cgUndated = undatedCopies(cg.undatedFrom, stamp);
+  await c.info('Chapter guest', `${fullName(cg)} <${cgEmail}>`);
+  const cgItems = cgPage.locator('[data-testid^=organize-section-item-]');
+  const cgItem = (id) => cgPage.getByTestId(`organize-section-item-${id}`);
+  let beforeChapters = 0;
+  let cgReview = [];
+  await c.stage(STAGES[14], async () => {
+    await c.check(cgPage, 'Guest uploads 6 photos: 2 on Sep 24, 2 on Sep 26, 2 without a date', async () => {
+      await cgPage.goto(link);
+      await cgPage.getByTestId('contribution-share-photos').click({ timeout: 60000 });
+      await cgPage.getByTestId('upload-step-file-input').waitFor({ state: 'attached' });
+      await cgPage.getByTestId('upload-step-file-input').setInputFiles([...cg.dayOne, ...cg.dayTwo, ...cgUndated]);
+      await waitNextEnabled(cgPage);
+      await cgPage.getByTestId('launcher-cta-next-button').click(); // Review chapters
+      await expect(cgPage.getByTestId('contribution-review-step')).toBeVisible();
+      const chapters = await readChapters(cgPage);
+      expect(chapters.filter((ch) => ch.date).map((ch) => [ch.date, ch.photos]), summary(chapters))
+        .toEqual([[cg.multiDay.date, 2], [cg.multiDay.dayTwo, 2]]);
+      expect(chapters.filter((ch) => !ch.date).reduce((n, ch) => n + ch.photos, 0), 'photos without a date').toBe(2);
+      return summary(chapters);
+    }, { hard: true });
+
+    await c.check(cgPage, `Guest moves the Sep 26 photos into the Sep 24 chapter and names it "${cg.multiDay.title}"`, async () => {
+      const chapters = await readChapters(cgPage);
+      const oneId = await sectionIdOf(cgItems.nth(chapters.findIndex((ch) => ch.date === cg.multiDay.date)));
+      const twoId = await sectionIdOf(cgItems.nth(chapters.findIndex((ch) => ch.date === cg.multiDay.dayTwo)));
+      for (let i = 0; i < 2; i += 1) await movePhoto(cgPage, cgItem(twoId).locator('.photo-card').first(), oneId);
+      await cgItem(oneId).locator('input[id^=sectionTitleInput_]').fill(cg.multiDay.title);
+      await expect(cgItem(oneId).locator('.photo-card')).toHaveCount(cg.multiDay.photos);
+      return summary(await readChapters(cgPage));
+    }, { hard: true });
+
+    await c.check(cgPage, `Guest puts the 2 undated photos in a new chapter, then dates it (Oct 3) and names it "${cg.undated.title}"`, async () => {
+      const tray = cgItems.filter({ hasNot: cgPage.locator('input[id^=sectionDateInput_]') });
+      await movePhoto(cgPage, tray.locator('.photo-card').first(), 'new');
+      // The new chapter has no date yet, so the photo gets none either.
+      const undatedChapterIds = () => cgItems.evaluateAll((els) => els
+        .filter((el) => {
+          const date = el.querySelector('input[id^=sectionDateInput_]');
+          return date && !date.value && el.querySelectorAll('.photo-card').length > 0;
+        })
+        .map((el) => el.getAttribute('data-testid').replace('organize-section-item-', '')));
+      expect(await undatedChapterIds(), 'one new chapter without a date').toHaveLength(1);
+      await movePhoto(cgPage, tray.locator('.photo-card').first(), { text: 'No date yet' });
+      await expect(tray).toHaveCount(0);
+      await cgPage.waitForTimeout(env.AUTOSAVE_WAIT_MS); // the new chapter takes its saved id
+      const newIds = await undatedChapterIds();
+      expect(newIds, 'the new chapter, now with both photos').toHaveLength(1);
+      const chapter = cgItem(newIds[0]);
+      await expect(chapter.locator('.photo-card')).toHaveCount(cg.undated.photos);
+      await chapter.locator('input[id^=sectionDateInput_]').fill(cg.undated.date);
+      await chapter.locator('input[id^=sectionTitleInput_]').fill(cg.undated.title);
+      await cgPage.waitForTimeout(env.AUTOSAVE_WAIT_MS);
+      const chapters = await readChapters(cgPage);
+      const made = chapters.find((ch) => ch.title === cg.undated.title);
+      expect([made?.date, made?.photos], summary(chapters)).toEqual([cg.undated.date, cg.undated.photos]);
+      expect(chapters.filter((ch) => !ch.date).reduce((n, ch) => n + ch.photos, 0), 'photos left without a chapter date').toBe(0);
+      return summary(chapters);
+    }, { hard: true });
+
+    await c.check(cgPage, '"Looks good, continue" goes straight to Send: no "Some photos don\'t have a date" question', async () => {
+      await cgPage.getByTestId('launcher-cta-next-button').click();
+      await expect(cgPage.getByTestId('contribution-details-step')).toBeVisible({ timeout: 15000 });
+      await expect(cgPage.getByText(/Some photos don.t have a date/)).toHaveCount(0);
+      return await cgPage.getByTestId('contribution-details-summary').innerText().catch(() => '');
+    }, { hard: true, note: 'Before the fix the guest was asked to date photos that sat in a chapter they had already dated.' });
+
+    await c.check(cgPage, `Send: "Thanks, ${cg.firstName}!" and 6 photos sent`, async () => {
+      await cgPage.locator('#details_firstName').fill(cg.firstName);
+      await cgPage.locator('#details_lastName').fill(cg.lastName);
+      await cgPage.locator('#details_email').fill(cgEmail);
+      await cgPage.getByTestId('launcher-cta-next-button').click();
+      await expect(cgPage.locator('#checkEmailTitle')).toHaveText('Check your email');
+      const unlocked = await openMagicLinks([[cgEmail, cgPage]]);
+      const done = cgPage.getByTestId('contribution-done-step');
+      await expect(done).toBeVisible({ timeout: 3 * 60 * 1000 });
+      await expect.soft(cgPage.locator('#doneTitle')).toHaveText(`Thanks, ${cg.firstName}!`);
+      await expect.soft(done).toContainText('Your 6 photos have been sent');
+      return unlocked;
+    }, { hard: true, note: MAGIC_NOTE });
+
+    await c.check(owner, `${targetName}: the owner opens ${fullName(cg)}'s photos from the bell`, async () => {
+      const item = owner.locator('button[data-contribution-batch]').filter({ hasText: `${fullName(cg)} shared some photos` });
+      for (let i = 0; i < 12; i += 1) {
+        await owner.goto(target);
+        await owner.getByRole('button', { name: 'Notifications' }).waitFor();
+        await owner.getByTestId('notification-dot').waitFor({ timeout: 10000 }).catch(() => {});
+        await openBell(owner);
+        if (await item.count()) break;
+        await owner.waitForTimeout(5000);
+      }
+      await expect(item).toHaveCount(1);
+      await expect.soft(item).toContainText('6 new photos to review');
+      await owner.keyboard.press('Escape');
+      await expect(owner.locator('[data-update-page-id]').first()).toBeVisible({ timeout: 60000 });
+      let last = -1;
+      await expect.poll(async () => {
+        const n = (await readBook(owner)).chapters.length;
+        const settled = n > 0 && n === last;
+        last = n;
+        return settled;
+      }, { timeout: 60000, intervals: [3000] }).toBe(true);
+      beforeChapters = (await readBook(owner)).chapters.length;
+      await openBell(owner);
+      await item.click();
+      await expect(frame.locator('button.embedded-proposal-done')).toBeEnabled({ timeout: 90000 });
+      cgReview = await readChapters(frame);
+      return summary(cgReview);
+    }, { hard: true });
+
+    await c.check(owner, `Review: "${cg.multiDay.title}" is one chapter with all 4 photos (Sep 24 and Sep 26), dated Sep 24`, async () => {
+      const mine = cgReview.filter((ch) => ch.title === cg.multiDay.title);
+      expect(mine, summary(cgReview)).toHaveLength(1);
+      expect([mine[0].date, mine[0].photos, mine[0].newPhotos]).toEqual([cg.multiDay.date, cg.multiDay.photos, cg.multiDay.photos]);
+    }, { note: 'Before the fix the review split the guest\'s chapter by day, into two chapters.' });
+
+    await c.check(owner, `Review: "${cg.undated.title}" has the 2 photos without a date, dated Oct 3; none in Unsorted`, async () => {
+      const mine = cgReview.find((ch) => ch.title === cg.undated.title);
+      expect(mine, summary(cgReview)).toBeTruthy();
+      expect([mine.date, mine.photos, mine.newPhotos]).toEqual([cg.undated.date, cg.undated.photos, cg.undated.photos]);
+      expect(cgReview.filter((ch) => !ch.date).reduce((n, ch) => n + ch.newPhotos, 0), 'NEW photos without a chapter date').toBe(0);
+      expect(cgReview.reduce((n, ch) => n + ch.newPhotos, 0), 'NEW photos in all').toBe(6);
+    }, { note: 'Before the fix these photos went to Unsorted.' });
+
+    await c.check(owner, '"Add to book": the book gets the 2 new chapters', async () => {
+      await frame.locator('button.embedded-proposal-done').click();
+      await expect(owner.locator('section[role=dialog][aria-label="Edit story"]')).toHaveCount(0, { timeout: 3 * 60 * 1000 });
+      await expect.poll(async () => (await readBook(owner)).chapters.length, { timeout: 90000 }).toBe(beforeChapters + 2);
+      await owner.waitForTimeout(3000);
+    }, { hard: true });
+
+    const guestChapterChecks = async (label) => {
+      await c.check(owner, `${label}: "${cg.multiDay.title}" (Sep 24, 4 photos) and "${cg.undated.title}" (Oct 3, 2 photos)`, async () => {
+        const book = await readBook(owner);
+        const multi = book.chapters.find((ch) => ch.title === cg.multiDay.title);
+        const undated = book.chapters.find((ch) => ch.title === cg.undated.title);
+        await showChapter(owner, multi);
+        expect([multi?.date.toUpperCase(), multi?.photos], summary(book.chapters)).toEqual([cg.multiDay.label, cg.multiDay.photos]);
+        expect([undated?.date.toUpperCase(), undated?.photos], summary(book.chapters)).toEqual([cg.undated.label, cg.undated.photos]);
+        return `${book.pages} pages\n${summary(book.chapters)}`;
+      });
+      await c.check(owner, `${label}: "${cg.multiDay.title}" sits by its own date, between the Sep 23 and Sep 25 chapters`, async () => {
+        const dates = (await readBook(owner)).chapters.map((ch) => ch.date.toUpperCase());
+        const at = dates.indexOf(cg.multiDay.label);
+        expect(at, dates.join('\n')).toBeGreaterThan(dates.indexOf('SEPTEMBER 23, 2026'));
+        expect(at, dates.join('\n')).toBeLessThan(dates.indexOf(env.GUEST.chapter.label));
+      }, { note: 'Its photos run from Sep 24 to Sep 26; placed by the middle of its photos it landed after Sep 25.' });
+    };
+    await guestChapterChecks(targetName);
+    await owner.goto(target);
+    await expect(owner.locator('[data-update-page-id]').first()).toBeVisible({ timeout: 60000 });
+    await expect.poll(async () => (await readBook(owner)).chapters.length, { timeout: 30000 }).toBe(beforeChapters + 2).catch(() => {});
+    await owner.waitForTimeout(3000);
+    await guestChapterChecks(`${targetName} after reload`);
+  });
+
   await ownerCtx.close();
   await guestCtx.close();
   await phoneCtx.close();
   await lateCtx.close();
   await Promise.all(pairCtx.map((ctx) => ctx.close()));
+  await cgCtx.close();
 });
